@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Pengesahan Lokasi Farmasi HPUSM</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    body { margin: 0; min-height: 100vh; background: #0f172a; color: #fff; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+    .box { background: #ffffff; color: #0f172a; width: 100%; max-width: 360px; border-radius: 20px; padding: 24px 20px; border-top: 8px solid #10b981; box-shadow: 0 15px 35px rgba(0,0,0,0.45); }
+    .btn { width: 100%; margin-top: 14px; padding: 14px; border: none; border-radius: 12px; background: #10b981; color: #fff; font-size: 15px; font-weight: 900; cursor: pointer; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div id="ico" style="font-size:44px; margin-bottom:8px;">📍</div>
+    <h3 id="ttl" style="margin:0 0 8px 0; font-size:18px; font-weight:900; text-transform:uppercase;">Mengesahkan Lokasi...</h3>
+    <div id="msg" style="font-size:13px; color:#475569; font-weight:600; line-height:1.45;">
+      Sila tekan <b>Allow / Benarkan</b> pada tetingkap lokasi pelayar anda.
+    </div>
+    <button id="retryBtn" class="btn" style="display:none;" onclick="mulaBacaGps()">🔄 Cuba Semula</button>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode') || 'patient';
+    const retUrl = params.get('ret') || '';
+
+    function kiraSigGeo(latF, lngF, accR, tsStr) {
+      let raw = latF + "|" + lngF + "|" + accR + "|" + tsStr + "|HPUSM_14461_GEO";
+      let h = 5381;
+      for (let i = 0; i < raw.length; i++) {
+        h = ((h << 5) + h) + raw.charCodeAt(i);
+        h = h & 0x7fffffff;
+      }
+      return h.toString(36);
+    }
+
+    function hantarBalik(payload) {
+      payload.source = 'HPUSM_GPS_BRIDGE';
+      payload.mode = mode;
+
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage(payload, '*');
+          document.getElementById('ico').innerText = '✅';
+          document.getElementById('ttl').innerText = 'Lokasi Disahkan';
+          document.getElementById('msg').innerText = 'Kembali ke borang pendaftaran...';
+          setTimeout(function() { window.close(); }, 250);
+          return;
+        } catch (e) {}
+      }
+
+      // Sandaran jika dibuka dalam pelayar WhatsApp (tiada window.opener)
+      if (payload.ok && retUrl) {
+        let latF = Number(payload.lat).toFixed(6);
+        let lngF = Number(payload.lng).toFixed(6);
+        let accR = Math.round(payload.accuracy || 50);
+        let ts = String(Date.now());
+        let sig = kiraSigGeo(latF, lngF, accR, ts);
+        let sep = retUrl.indexOf('?') !== -1 ? '&' : '?';
+        window.location.replace(retUrl + sep + "glat=" + latF + "&glng=" + lngF + "&gacc=" + accR + "&gts=" + ts + "&gsig=" + sig);
+      }
+    }
+
+    function mulaBacaGps() {
+      document.getElementById('retryBtn').style.display = 'none';
+      document.getElementById('ttl').innerText = 'Mengesahkan Lokasi...';
+      document.getElementById('msg').innerHTML = 'Sila tekan <b>Allow / Benarkan</b> jika diminta.';
+
+      if (!navigator.geolocation) {
+        hantarBalik({ ok: false, code: 'UNSUPPORTED' });
+        return;
+      }
+
+      let selesai = false;
+      let terbaik = null;
+      let watchId = null;
+      let timerTajam = null;
+
+      function tamat(hasil) {
+        if (selesai) return;
+        selesai = true;
+        if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch (e) {} }
+        if (timerTajam) clearTimeout(timerTajam);
+        if (hasil.ok) {
+          hantarBalik(hasil);
+        } else {
+          document.getElementById('ico').innerText = '🔒';
+          document.getElementById('ttl').innerText = 'Gagal Membaca GPS';
+          document.getElementById('msg').innerText = 'Pastikan Location / GPS telefon dihidupkan dan dibenarkan untuk laman ini.';
+          document.getElementById('retryBtn').style.display = 'block';
+          if (window.opener && !window.opener.closed) {
+            try { window.opener.postMessage({ source: 'HPUSM_GPS_BRIDGE', mode: mode, ok: false, code: hasil.code }, '*'); } catch (e) {}
+          }
+        }
+      }
+
+      watchId = navigator.geolocation.watchPosition(
+        function(pos) {
+          let sampel = {
+            ok: true,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy || 999)
+          };
+          if (!terbaik || sampel.accuracy < terbaik.accuracy) terbaik = sampel;
+
+          if (sampel.accuracy <= 45) {
+            tamat(sampel);
+            return;
+          }
+          if (!timerTajam) {
+            timerTajam = setTimeout(function() { tamat(terbaik); }, 2500);
+          }
+        },
+        function(err) {
+          if (terbaik) tamat(terbaik);
+          else tamat({ ok: false, code: (err && err.code === 1) ? 'DENIED' : 'UNAVAILABLE' });
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      );
+    }
+
+    window.onload = mulaBacaGps;
+  </script>
+</body>
+</html>
