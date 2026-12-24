@@ -8,17 +8,20 @@
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
     body { margin: 0; min-height: 100vh; background: #0f172a; color: #fff; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; }
     .box { background: #ffffff; color: #0f172a; width: 100%; max-width: 360px; border-radius: 20px; padding: 24px 20px; border-top: 8px solid #10b981; box-shadow: 0 15px 35px rgba(0,0,0,0.45); }
-    .btn { width: 100%; margin-top: 14px; padding: 14px; border: none; border-radius: 12px; background: #10b981; color: #fff; font-size: 15px; font-weight: 900; cursor: pointer; text-transform: uppercase; }
+    .btn { width: 100%; margin-top: 14px; padding: 16px 14px; border: none; border-radius: 12px; background: #10b981; color: #fff; font-size: 16px; font-weight: 900; cursor: pointer; text-transform: uppercase; border-bottom: 4px solid #047857; }
+    .btn:disabled { background: #94a3b8; border-bottom-color: #64748b; cursor: not-allowed; }
+    .err-code { margin-top: 10px; font-size: 11px; color: #64748b; font-weight: 700; }
   </style>
 </head>
 <body>
   <div class="box">
-    <div id="ico" style="font-size:44px; margin-bottom:8px;">📍</div>
-    <h3 id="ttl" style="margin:0 0 8px 0; font-size:18px; font-weight:900; text-transform:uppercase;">Mengesahkan Lokasi...</h3>
-    <div id="msg" style="font-size:13px; color:#475569; font-weight:600; line-height:1.45;">
-      Sila tekan <b>Allow / Benarkan</b> pada tetingkap lokasi pelayar anda.
+    <div id="ico" style="font-size:46px; margin-bottom:8px;">📍</div>
+    <h3 id="ttl" style="margin:0 0 8px 0; font-size:18px; font-weight:900; text-transform:uppercase;">Pengesahan Lokasi Farmasi</h3>
+    <div id="msg" style="font-size:14px; color:#475569; font-weight:600; line-height:1.45;">
+      Sentuh butang di bawah untuk sahkan anda berada di Kaunter Farmasi, kemudian tekan <b>Allow / Benarkan</b>.
     </div>
-    <button id="retryBtn" class="btn" style="display:none;" onclick="mulaBacaGps()">🔄 Cuba Semula</button>
+    <button id="actionBtn" class="btn" onclick="mulaBacaGps(true)">📍 SAHKAN LOKASI SAYA</button>
+    <div id="errDetail" class="err-code"></div>
   </div>
 
   <script>
@@ -46,12 +49,13 @@
           document.getElementById('ico').innerText = '✅';
           document.getElementById('ttl').innerText = 'Lokasi Disahkan';
           document.getElementById('msg').innerText = 'Kembali ke borang pendaftaran...';
+          document.getElementById('actionBtn').style.display = 'none';
           setTimeout(function() { window.close(); }, 250);
           return;
         } catch (e) {}
       }
 
-      // Sandaran jika dibuka dalam pelayar WhatsApp (tiada window.opener)
+      // Sandaran jika dibuka dalam pelayar WhatsApp / tiada window.opener
       if (payload.ok && retUrl) {
         let latF = Number(payload.lat).toFixed(6);
         let lngF = Number(payload.lng).toFixed(6);
@@ -63,66 +67,90 @@
       }
     }
 
-    function mulaBacaGps() {
-      document.getElementById('retryBtn').style.display = 'none';
-      document.getElementById('ttl').innerText = 'Mengesahkan Lokasi...';
-      document.getElementById('msg').innerHTML = 'Sila tekan <b>Allow / Benarkan</b> jika diminta.';
+    function paparRalat(err) {
+      let btn = document.getElementById('actionBtn');
+      btn.disabled = false;
+      btn.style.display = 'block';
+      btn.innerText = '🔄 CUBA SEMULA';
 
-      if (!navigator.geolocation) {
-        hantarBalik({ ok: false, code: 'UNSUPPORTED' });
-        return;
+      let codeNum = err && err.code ? err.code : 0;
+      let errCode = (codeNum === 1) ? 'DENIED' : ((codeNum === 3) ? 'TIMEOUT' : 'UNAVAILABLE');
+
+      if (codeNum === 1) {
+        document.getElementById('ico').innerText = '🔒';
+        document.getElementById('ttl').innerText = 'Akses Lokasi Disekat';
+        document.getElementById('msg').innerHTML = 'Pelayar menyekat lokasi. Sila benarkan <b>Location</b> untuk laman ini atau buka pautan menggunakan Chrome / Safari biasa.';
+      } else {
+        document.getElementById('ico').innerText = '📡';
+        document.getElementById('ttl').innerText = 'Isyarat GPS Lemah';
+        document.getElementById('msg').innerHTML = 'Telefon gagal mengesan lokasi di dalam bangunan. Sila pastikan <b>Location Services</b> hidup dan tekan Cuba Semula.';
       }
+      document.getElementById('errDetail').innerText = 'Ralat: ' + errCode + (err && err.message ? ' (' + err.message + ')' : '');
 
-      let selesai = false;
-      let terbaik = null;
-      let watchId = null;
-      let timerTajam = null;
-
-      function tamat(hasil) {
-        if (selesai) return;
-        selesai = true;
-        if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch (e) {} }
-        if (timerTajam) clearTimeout(timerTajam);
-        if (hasil.ok) {
-          hantarBalik(hasil);
-        } else {
-          document.getElementById('ico').innerText = '🔒';
-          document.getElementById('ttl').innerText = 'Gagal Membaca GPS';
-          document.getElementById('msg').innerText = 'Pastikan Location / GPS telefon dihidupkan dan dibenarkan untuk laman ini.';
-          document.getElementById('retryBtn').style.display = 'block';
-          if (window.opener && !window.opener.closed) {
-            try { window.opener.postMessage({ source: 'HPUSM_GPS_BRIDGE', mode: mode, ok: false, code: hasil.code }, '*'); } catch (e) {}
-          }
-        }
+      if (window.opener && !window.opener.closed) {
+        try { window.opener.postMessage({ source: 'HPUSM_GPS_BRIDGE', mode: mode, ok: false, code: errCode }, '*'); } catch (e) {}
       }
+    }
 
-      watchId = navigator.geolocation.watchPosition(
+    function bacaPosisi(highAcc, timeoutMs, maxAgeMs, onGagal) {
+      navigator.geolocation.getCurrentPosition(
         function(pos) {
-          let sampel = {
+          hantarBalik({
             ok: true,
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
             accuracy: Math.round(pos.coords.accuracy || 999)
-          };
-          if (!terbaik || sampel.accuracy < terbaik.accuracy) terbaik = sampel;
-
-          if (sampel.accuracy <= 45) {
-            tamat(sampel);
-            return;
-          }
-          if (!timerTajam) {
-            timerTajam = setTimeout(function() { tamat(terbaik); }, 2500);
-          }
+          });
         },
         function(err) {
-          if (terbaik) tamat(terbaik);
-          else tamat({ ok: false, code: (err && err.code === 1) ? 'DENIED' : 'UNAVAILABLE' });
+          if (onGagal) onGagal(err);
+          else paparRalat(err);
         },
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+        { enableHighAccuracy: highAcc, timeout: timeoutMs, maximumAge: maxAgeMs }
       );
     }
 
-    window.onload = mulaBacaGps;
+    function mulaBacaGps(dariKlik) {
+      let btn = document.getElementById('actionBtn');
+      document.getElementById('errDetail').innerText = '';
+
+      if (!navigator.geolocation) {
+        paparRalat({ code: 0, message: 'Pelayar tidak menyokong GPS' });
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerText = '⏳ MENGESAHKAN LOKASI...';
+      document.getElementById('ico').innerText = '📍';
+      document.getElementById('ttl').innerText = 'Mengesahkan Lokasi...';
+      document.getElementById('msg').innerHTML = 'Sila tekan <b>Allow / Benarkan</b> jika tetingkap lokasi muncul.';
+
+      // Peringkat 1: Cuba GPS tepat (benarkan cache 30s supaya pantas di iPhone)
+      bacaPosisi(true, 8000, 30000, function(err1) {
+        // Jika ditolak pengguna (code 1), terus papar ralat tanpa ulang
+        if (err1 && err1.code === 1) {
+          paparRalat(err1);
+          return;
+        }
+        // Peringkat 2: Sandaran automatik guna lokasi rangkaian (4G/Wi-Fi) untuk dalam bangunan
+        document.getElementById('msg').innerHTML = 'Menyemak melalui isyarat rangkaian dalam bangunan...';
+        bacaPosisi(false, 10000, 60000, function(err2) {
+          paparRalat(err2);
+        });
+      });
+    }
+
+    // Auto-jalan HANYA jika pelayar sudah sahkan kebenaran 'granted' sebelum ini.
+    // Jika belum ('prompt'), biarkan pengguna sentuh butang supaya iOS Safari keluar pop-up dengan betul.
+    window.onload = function() {
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then(function(st) {
+          if (st.state === 'granted') {
+            mulaBacaGps(false);
+          }
+        }).catch(function() {});
+      }
+    };
   </script>
 </body>
 </html>
